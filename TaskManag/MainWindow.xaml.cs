@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,13 +16,76 @@ namespace TaskManager
     {
         private ObservableCollection<TaskItem> _tasks = new ObservableCollection<TaskItem>();
 
+        // Имя файла для сохранения задач
+        private string _saveFile = "tasks.json";
+
         public MainWindow()
         {
             InitializeComponent();
 
             TasksListView.ItemsSource = _tasks;
-            AddTestData();
+
+            // Загружаем сохраненные задачи
+            LoadTasks();
+
+            // Если нет сохраненных задач, добавляем тестовые
+            if (_tasks.Count == 0)
+            {
+                AddTestData();
+            }
+
             UpdateStats();
+        }
+
+        // Загрузка задач из файла
+        private void LoadTasks()
+        {
+            try
+            {
+                if (File.Exists(_saveFile))
+                {
+                    string json = File.ReadAllText(_saveFile);
+                    var savedTasks = JsonSerializer.Deserialize<List<TaskItemSave>>(json);
+
+                    if (savedTasks != null)
+                    {
+                        foreach (var saved in savedTasks)
+                        {
+                            var task = new TaskItem(saved.Title);
+                            task.IsCompleted = saved.IsCompleted;
+                            task.CreationDate = saved.CreationDate;
+                            _tasks.Add(task);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка загрузки задач: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        // Сохранение задач в файл
+        private void SaveTasks()
+        {
+            try
+            {
+                var tasksToSave = _tasks.Select(t => new TaskItemSave
+                {
+                    Title = t.Title,
+                    IsCompleted = t.IsCompleted,
+                    CreationDate = t.CreationDate
+                }).ToList();
+
+                string json = JsonSerializer.Serialize(tasksToSave, new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(_saveFile, json);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка сохранения задач: {ex.Message}", "Ошибка",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void AddTestData()
@@ -29,6 +94,7 @@ namespace TaskManager
             _tasks.Add(new TaskItem("Создать WPF приложение"));
             _tasks.Add(new TaskItem("Написать лабораторную работу"));
             _tasks.Add(new TaskItem("Сделать презентацию"));
+            SaveTasks();
         }
 
         private void AddButton_Click(object sender, RoutedEventArgs e)
@@ -40,6 +106,7 @@ namespace TaskManager
                 _tasks.Add(new TaskItem(newTaskTitle));
                 NewTaskTextBox.Text = string.Empty;
                 UpdateStats();
+                SaveTasks(); // Сохраняем после добавления
             }
         }
 
@@ -60,6 +127,7 @@ namespace TaskManager
             {
                 _tasks.Remove(task);
                 UpdateStats();
+                SaveTasks(); // Сохраняем после удаления
             }
         }
 
@@ -70,19 +138,17 @@ namespace TaskManager
 
             if (task != null)
             {
-                // Обновляем зачеркивание текста
                 UpdateTextDecoration(task, checkBox.IsChecked == true);
                 UpdateStats();
+                SaveTasks(); // Сохраняем после изменения статуса
             }
         }
 
         private void UpdateTextDecoration(TaskItem task, bool isCompleted)
         {
-            // Находим контейнер элемента в ListView
             var container = TasksListView.ItemContainerGenerator.ContainerFromItem(task);
             if (container != null)
             {
-                // Ищем TextBlock внутри элемента
                 var contentPresenter = FindVisualChild<ContentPresenter>(container);
                 if (contentPresenter != null)
                 {
@@ -104,7 +170,6 @@ namespace TaskManager
             }
         }
 
-        // Вспомогательный метод для поиска дочерних элементов
         private T FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -134,6 +199,13 @@ namespace TaskManager
             ActiveTasksText.Text = $"Активных: {active}";
             CompletedTasksText.Text = $"Выполнено: {completed}";
         }
+
+        // Сохраняем задачи при закрытии окна
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            SaveTasks();
+            base.OnClosing(e);
+        }
     }
 
     // Класс задачи
@@ -143,7 +215,7 @@ namespace TaskManager
         private bool _isCompleted;
         private DateTime _creationDate;
 
-        public event PropertyChangedEventHandler? PropertyChanged;
+        public event PropertyChangedEventHandler? PropertyChanged = null!;
 
         public TaskItem(string title)
         {
@@ -195,5 +267,13 @@ namespace TaskManager
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
+    }
+
+    
+    public class TaskItemSave
+    {
+        public string Title { get; set; } = "";
+        public bool IsCompleted { get; set; }
+        public DateTime CreationDate { get; set; }
     }
 }
